@@ -8,6 +8,7 @@
 #include "SL1.hpp"
 #include "SL1_SVG.hpp"
 #include "AnycubicSLA.hpp"
+#include "GOO.hpp"
 #include "libslic3r/I18N.hpp"
 #include "SLAArchiveFormatRegistry.hpp"
 #include "libslic3r/Format/SLAArchiveReader.hpp"
@@ -50,6 +51,9 @@ class Registry {
             anycubic_sla_format("pwmo", "Photon Mono"),
             anycubic_sla_format("pwmx", "Photon Mono X"),
             anycubic_sla_format("pwms", "Photon Mono SE"),
+
+            // GOO format for Elegoo printers (Mars 4, Saturn series, etc.)
+            goo_sla_format(),
 
             /**
                 // Supports only ANYCUBIC_SLA_VERSION_1
