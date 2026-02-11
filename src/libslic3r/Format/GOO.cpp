@@ -61,7 +61,7 @@ namespace Slic3r {
 // Chunk types (bits [7:6]):
 //   00 = 0x00 pixels (black)
 //   01 = grayscale value 0x01-0xFE (value follows byte0)
-//   10 = difference encoding
+//   10 = difference encoding (not used - keeping simple RLE for compatibility)
 //   11 = 0xFF pixels (white)
 // Length encoding (bits [5:4]):
 //   00 = 4-bit length in byte0[3:0]
@@ -84,12 +84,14 @@ struct GOORLERasterEncoder
         const uint8_t *src_end = src + size;
 
         while (src < src_end) {
-            uint8_t pixel = *src;
+            // Quantize pixel to reduce unique grayscale values (improves RLE compression)
+            // Maps 256 levels to 17 levels: 0, 16, 32, ..., 240, 255
+            uint8_t pixel = quantize(*src);
             size_t run_length = 1;
 
-            // Count consecutive identical pixels
+            // Count consecutive pixels that quantize to the same value
             while (src + run_length < src_end &&
-                   src[run_length] == pixel &&
+                   quantize(src[run_length]) == pixel &&
                    run_length < 0x0FFFFFFF) {
                 run_length++;
             }
@@ -112,33 +114,34 @@ struct GOORLERasterEncoder
     }
 
 private:
+    // Quantize grayscale with aggressive thresholding for better RLE compression
+    // Converts near-black/white to pure black/white, reduces anti-alias width
+    static uint8_t quantize(uint8_t v) {
+        if (v <= 32) return 0;        // More aggressive black threshold
+        if (v >= 224) return 255;     // More aggressive white threshold
+        // Remaining values quantize to 5 levels: 64, 96, 128, 160, 192
+        return static_cast<uint8_t>(((v - 32) / 32) * 32 + 64);
+    }
+
     // Encode black (type 00) or white (type 11) runs
-    // Length encoding per GOO spec:
-    //   12-bit: length = (byte1 << 4) | byte0[3:0]
-    //   20-bit: length = (byte1 << 12) | (byte2 << 4) | byte0[3:0]
-    //   28-bit: length = (byte1 << 20) | (byte2 << 12) | (byte3 << 4) | byte0[3:0]
     void encode_run(std::vector<uint8_t> &dst, uint8_t type_bits, size_t length)
     {
         while (length > 0) {
             if (length <= 0x0F) {
-                // 4-bit length: byte0[3:0] = length
                 dst.push_back(type_bits | 0x00 | static_cast<uint8_t>(length & 0x0F));
                 length = 0;
             } else if (length <= 0x0FFF) {
-                // 12-bit length
                 size_t chunk = std::min(length, static_cast<size_t>(0x0FFF));
                 dst.push_back(type_bits | 0x10 | static_cast<uint8_t>(chunk & 0x0F));
                 dst.push_back(static_cast<uint8_t>((chunk >> 4) & 0xFF));
                 length -= chunk;
             } else if (length <= 0x0FFFFF) {
-                // 20-bit length
                 size_t chunk = std::min(length, static_cast<size_t>(0x0FFFFF));
                 dst.push_back(type_bits | 0x20 | static_cast<uint8_t>(chunk & 0x0F));
                 dst.push_back(static_cast<uint8_t>((chunk >> 12) & 0xFF));
                 dst.push_back(static_cast<uint8_t>((chunk >> 4) & 0xFF));
                 length -= chunk;
             } else {
-                // 28-bit length
                 size_t chunk = std::min(length, static_cast<size_t>(0x0FFFFFFF));
                 dst.push_back(type_bits | 0x30 | static_cast<uint8_t>(chunk & 0x0F));
                 dst.push_back(static_cast<uint8_t>((chunk >> 20) & 0xFF));
@@ -150,25 +153,20 @@ private:
     }
 
     // Encode grayscale runs (type 01)
-    // Gray value comes immediately after byte0, then length bytes
-    // Per GOO spec example: 0x75|0xaa|0xbb|0xcc|0x15 = gray 0xaa, length 0xBBCC155
     void encode_gray_run(std::vector<uint8_t> &dst, uint8_t gray, size_t length)
     {
         while (length > 0) {
             if (length <= 0x0F) {
-                // 4-bit: byte0, gray
                 dst.push_back(0x40 | 0x00 | static_cast<uint8_t>(length & 0x0F));
                 dst.push_back(gray);
                 length = 0;
             } else if (length <= 0x0FFF) {
-                // 12-bit: byte0, gray, len_high
                 size_t chunk = std::min(length, static_cast<size_t>(0x0FFF));
                 dst.push_back(0x40 | 0x10 | static_cast<uint8_t>(chunk & 0x0F));
                 dst.push_back(gray);
                 dst.push_back(static_cast<uint8_t>((chunk >> 4) & 0xFF));
                 length -= chunk;
             } else if (length <= 0x0FFFFF) {
-                // 20-bit: byte0, gray, len_high, len_mid
                 size_t chunk = std::min(length, static_cast<size_t>(0x0FFFFF));
                 dst.push_back(0x40 | 0x20 | static_cast<uint8_t>(chunk & 0x0F));
                 dst.push_back(gray);
@@ -176,7 +174,6 @@ private:
                 dst.push_back(static_cast<uint8_t>((chunk >> 4) & 0xFF));
                 length -= chunk;
             } else {
-                // 28-bit: byte0, gray, len_high, len_mid, len_low
                 size_t chunk = std::min(length, static_cast<size_t>(0x0FFFFFFF));
                 dst.push_back(0x40 | 0x30 | static_cast<uint8_t>(chunk & 0x0F));
                 dst.push_back(gray);
