@@ -199,13 +199,14 @@ static bool finalize_print_config(DynamicPrintConfig& print_config, PrinterTechn
         assert(printer_technology == ptSLA);
         sla_print_config.output_filename_format.value = "[input_filename_base].sl1";
 
-        // The default bed shape should reflect the default display parameters
-        // and not the fff defaults.
+        // Apply user's CLI config first so display dimensions are available
+        sla_print_config.apply(print_config, true);
+
+        // The bed shape should reflect the display parameters (user-provided or defaults)
         double w = sla_print_config.display_width.getFloat();
         double h = sla_print_config.display_height.getFloat();
         sla_print_config.bed_shape.values = { Vec2d(0, 0), Vec2d(w, 0), Vec2d(w, h), Vec2d(0, h) };
 
-        sla_print_config.apply(print_config, true);
         print_config.apply(sla_print_config, true);
     }
 
