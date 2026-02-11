@@ -503,13 +503,11 @@ void GOOArchive::export_print(const std::string     fname,
     if (platform_z == 0.f) platform_z = 200.0f;
 
     // Lift/retract from material notes (speeds in mm/s, need to convert to mm/min)
+    // Note: These are only used for print time estimation; per-layer motion values
+    // are written as zeros since Elegoo printers use machine-stored settings
     float lift_distance = get_cfg_value_f(mat_cfg, CFG_LIFT_DISTANCE, 8.0f);
     float lift_speed = get_cfg_value_f(mat_cfg, CFG_LIFT_SPEED, 2.0f) * 60.0f;  // mm/min
     float retract_speed = get_cfg_value_f(mat_cfg, CFG_RETRACT_SPEED, 3.0f) * 60.0f;
-
-    float bottom_lift_distance = get_cfg_value_f(mat_cfg, CFG_BOTTOM_LIFT_DISTANCE, lift_distance);
-    float bottom_lift_speed = get_cfg_value_f(mat_cfg, CFG_BOTTOM_LIFT_SPEED, lift_speed / 60.0f) * 60.0f;
-    float bottom_retract_speed = get_cfg_value_f(mat_cfg, CFG_BOTTOM_RETRACT_SPEED, retract_speed / 60.0f) * 60.0f;
 
     float delay = get_cfg_value_f(mat_cfg, CFG_DELAY_BEFORE_EXPOSURE, 0.5f);
 
@@ -801,29 +799,16 @@ void GOOArchive::export_print(const std::string     fname,
             // 8. After retract time (4 bytes)
             write_float_be(out, is_bottom ? bottom_delay : normal_delay);
 
-            // 9. Lift distance (4 bytes)
-            write_float_be(out, is_bottom ? bottom_lift_distance : lift_distance);
-
-            // 10. Lift speed (4 bytes) - mm/min
-            write_float_be(out, is_bottom ? bottom_lift_speed : lift_speed);
-
-            // 11. Second lift distance (4 bytes)
-            write_float_be(out, 0.0f);
-
-            // 12. Second lift speed (4 bytes)
-            write_float_be(out, 0.0f);
-
-            // 13. Retract distance (4 bytes)
-            write_float_be(out, is_bottom ? bottom_lift_distance : lift_distance);
-
-            // 14. Retract speed (4 bytes) - mm/min
-            write_float_be(out, is_bottom ? bottom_retract_speed : retract_speed);
-
-            // 15. Second retract distance (4 bytes)
-            write_float_be(out, 0.0f);
-
-            // 16. Second retract speed (4 bytes)
-            write_float_be(out, 0.0f);
+            // 9-16. Lift/Retract parameters - Elegoo printers use machine-stored
+            // motion settings and ignore slicer values, so write zeros per Lychee reference
+            write_float_be(out, 0.0f);  // 9. Lift distance
+            write_float_be(out, 0.0f);  // 10. Lift speed
+            write_float_be(out, 0.0f);  // 11. Second lift distance
+            write_float_be(out, 0.0f);  // 12. Second lift speed
+            write_float_be(out, 0.0f);  // 13. Retract distance
+            write_float_be(out, 0.0f);  // 14. Retract speed
+            write_float_be(out, 0.0f);  // 15. Second retract distance
+            write_float_be(out, 0.0f);  // 16. Second retract speed
 
             // 17. Light PWM (2 bytes)
             write_u16_be(out, 255);
