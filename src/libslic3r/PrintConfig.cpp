@@ -5904,6 +5904,16 @@ CLITransformConfigDef::CLITransformConfigDef()
     def->label = L("Don't arrange");
     def->tooltip = L("Do not rearrange the given models before merging and keep their original XY coordinates.");
 
+    def = this->add("arrange_rotation", coBool);
+    def->label = L("Arrange rotation");
+    def->tooltip = L("Allow objects to be rotated around the Z axis during auto-arrangement for better packing.");
+    def->set_default_value(new ConfigOptionBool(false));
+
+    def = this->add("arrange_distance", coFloat);
+    def->label = L("Arrange distance");
+    def->tooltip = L("Minimum distance in mm between objects during auto-arrangement. Overrides the default (6mm for SLA).");
+    def->min = 0;
+
     def = this->add("ensure_on_bed", coBool);
     def->label = L("Ensure on bed");
     def->tooltip = L("Lift the object above the bed when it is partially below. Enabled by default, use --no-ensure-on-bed to disable.");

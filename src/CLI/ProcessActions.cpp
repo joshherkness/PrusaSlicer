@@ -333,7 +333,12 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
         const Vec2crd           gap{ s_multiple_beds.get_bed_gap() };
         arr2::ArrangeBed        bed = arr2::to_arrange_bed(get_bed_shape(print_config), gap);
         arr2::ArrangeSettings   arrange_cfg;
-        arrange_cfg.set_distance_from_objects(min_object_distance(print_config));
+        if (transform.has("arrange_distance"))
+            arrange_cfg.set_distance_from_objects(transform.opt_float("arrange_distance"));
+        else
+            arrange_cfg.set_distance_from_objects(min_object_distance(print_config));
+        if (transform.has("arrange_rotation") && transform.opt_bool("arrange_rotation"))
+            arrange_cfg.set_rotation_enabled(true);
 
         for (Model& model : models) {
             // If all objects have defined instances, their relative positions will be

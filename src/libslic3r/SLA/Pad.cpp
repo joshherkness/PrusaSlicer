@@ -209,6 +209,8 @@ public:
         m_index.insert(get_extents(ep), unsigned(m_index.size()));
     }
 
+    bool empty() const { return m_polys.empty(); }
+
     // Check an arbitrary polygon for intersection with the indexed polygons
     bool intersects(const ExPolygon &poly)
     {
@@ -231,6 +233,7 @@ public:
 struct DummyIntersector
 {
     inline void add(const ExPolygon &) {}
+    inline bool empty() const { return false; }
     inline bool intersects(const ExPolygon &) { return true; }
 };
 
@@ -305,9 +308,13 @@ private:
         return offset_waffle_style_ex(cchull, get_waffle_offset(cfg));
     }
 
-    // To remove parts of the pad skeleton which do not host any supports
+    // To remove parts of the pad skeleton which do not host any supports.
+    // When there are no supports (empty index), keep all parts since
+    // the pad is purely model-based (pad-around-object without supports).
     void remove_redundant_parts(ExPolygons &parts)
     {
+        if (m_intersector.empty()) return;
+
         auto endit = std::remove_if(parts.begin(), parts.end(),
                                     [this](const ExPolygon &p) {
                                         return !m_intersector.intersects(p);

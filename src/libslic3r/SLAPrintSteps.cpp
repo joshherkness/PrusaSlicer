@@ -907,6 +907,14 @@ void SLAPrint::Steps::generate_pad(SLAPrintObject &po) {
             assert(meshp);
             po.m_supportdata =
                 std::make_unique<SLAPrintObject::SupportData>(*meshp);
+
+            // When supports are disabled, support_points() and
+            // support_tree() skip initialization. Set zoffset and cfg
+            // so that pad creation can compute correct ground level and
+            // model contours.
+            po.m_supportdata->input.zoffset =
+                csgmesh_positive_bb(po.m_mesh_to_slice).min.z();
+            po.m_supportdata->input.cfg = make_support_cfg(po.m_config);
         }
 
         // Get the distilled pad configuration from the config
