@@ -482,13 +482,14 @@ void GOOArchive::export_print(const std::string     fname,
         platform_y = cfg_platform_y;
     }
 
-    // GOO format expects fixed mirror values (X_mirror=0, Y_mirror=1)
-    // The Trafo in create_raster() already handles internal mirroring,
-    // so the header should write the expected GOO format values
-    bool mirror_x = false;
-    bool mirror_y = true;
+    // Write config-level mirror values to the GOO header.
+    // The pixel data is rendered by create_raster() which applies Trafo
+    // transforms (including Y inversion for top-left origin).
+    // These values represent the printer's display mirroring configuration,
+    // consistent with how SL1 writes its metadata.
+    bool mirror_x = get_cfg_value_b(cfg, "display_mirror_x");
+    bool mirror_y = get_cfg_value_b(cfg, "display_mirror_y");
 
-    // Debug logging for header verification
     BOOST_LOG_TRIVIAL(info) << "GOO Export: orientation=" << ro
         << " is_portrait=" << is_portrait
         << " res_x=" << res_x << " res_y=" << res_y
