@@ -56,10 +56,7 @@ bool process_transform(Data& cli, const DynamicPrintConfig& print_config, std::v
         // Rearrange instances unless --dont-arrange is supplied
         if (!transform.has("dont_arrange") || !transform.opt_bool("dont_arrange")) {
             m.add_default_instances();
-            if (actions.has("slice"))
-                arrange_objects(m, bed, arrange_cfg);
-            else
-                arrange_objects(m, arr2::InfiniteBed{}, arrange_cfg);//??????
+            arrange_objects(m, bed, arrange_cfg);
         }
         models.clear();
         models.emplace_back(std::move(m));

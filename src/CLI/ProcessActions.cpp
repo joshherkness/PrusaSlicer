@@ -252,13 +252,14 @@ static std::function<ThumbnailsList(const ThumbnailsParams&)> get_thumbnail_gene
     return [](const ThumbnailsParams&) ->ThumbnailsList { return {}; };
 }
 
-static void update_instances_outside_state(Model& model, const DynamicPrintConfig& config)
+static std::string make_numbered_filepath(const std::string& path, int num, int total)
 {
-    Pointfs bed_shape = dynamic_cast<const ConfigOptionPoints*>(config.option("bed_shape"))->values;
-    BuildVolume build_volume(bed_shape, config.opt_float("max_print_height"));
-    s_multiple_beds.update_build_volume(BoundingBoxf(bed_shape));
-    model.update_print_volume_state(build_volume);
+    if (total <= 1)
+        return path;
+    boost::filesystem::path p(path);
+    return (p.parent_path() / (p.stem().string() + "_" + std::to_string(num) + p.extension().string())).string();
 }
+
 
 bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vector<Model>& models)
 {
@@ -330,6 +331,11 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
             return 1;
         }
 
+        // Initialize build volume BEFORE get_bed_gap() so the arranger
+        // and bed detection use the same gap values.
+        Pointfs bed_shape = dynamic_cast<const ConfigOptionPoints*>(print_config.option("bed_shape"))->values;
+        s_multiple_beds.update_build_volume(BoundingBoxf(bed_shape));
+
         const Vec2crd           gap{ s_multiple_beds.get_bed_gap() };
         arr2::ArrangeBed        bed = arr2::to_arrange_bed(get_bed_shape(print_config), gap);
         arr2::ArrangeSettings   arrange_cfg;
@@ -340,24 +346,40 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
         if (transform.has("arrange_rotation") && transform.opt_bool("arrange_rotation"))
             arrange_cfg.set_rotation_enabled(true);
 
-        for (Model& model : models) {
-            // If all objects have defined instances, their relative positions will be
-            // honored when printing (they will be only centered, unless --dont-arrange
-            // is supplied); if any object has no instances, it will get a default one
-            // and all instances will be rearranged (unless --dont-arrange is supplied).
-            if (!transform.has("dont_arrange") || !transform.opt_bool("dont_arrange")) {
-                if (transform.has("center")) {
-                    Vec2d c = transform.option<ConfigOptionPoint>("center")->value;
-                    arrange_objects(model, arr2::InfiniteBed{ scaled(c) }, arrange_cfg);
-                }
-                else
-                    arrange_objects(model, bed, arrange_cfg);
-            }
+        // Step 1: Combine all models' objects into a single Model
+        Model combined;
+        for (auto& model : models)
+            for (ModelObject* o : model.objects)
+                combined.add_object(*o);
 
+        // Step 2: Arrange once on the combined model
+        if (!transform.has("dont_arrange") || !transform.opt_bool("dont_arrange")) {
+            if (transform.has("center")) {
+                Vec2d c = transform.option<ConfigOptionPoint>("center")->value;
+                arrange_objects(combined, arr2::InfiniteBed{ scaled(c) }, arrange_cfg);
+            }
+            else
+                arrange_objects(combined, bed, arrange_cfg);
+        }
+
+        // Step 3: Detect how many beds are needed
+        BuildVolume build_volume(bed_shape, print_config.opt_float("max_print_height"));
+        s_multiple_beds.update_shown_beds(combined, build_volume);
+
+        // Reset print_volume_state so sla_instances() doesn't filter out
+        // instances that were placed on non-zero beds (where numerical
+        // imprecision may have left them as Partly_Outside).
+        for (ModelObject* mo : combined.objects)
+            for (ModelInstance* mi : mo->instances)
+                mi->print_volume_state = ModelInstancePVS_Inside;
+        int num_beds = s_multiple_beds.get_number_of_beds();
+
+        // Step 4: Loop over beds, filter + slice + export each
+        for (int bed_idx = 0; bed_idx < num_beds; ++bed_idx) {
             Print       fff_print;
             SLAPrint    sla_print;
-            sla_print.set_status_callback( [](const PrintBase::SlicingStatus& s) {
-                if (s.percent >= 0) { // FIXME: is this sufficient?
+            sla_print.set_status_callback([](const PrintBase::SlicingStatus& s) {
+                if (s.percent >= 0) {
                     printf("%3d%s %s\n", s.percent, "% =>", s.text.c_str());
                     std::fflush(stdout);
                 }
@@ -365,15 +387,18 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
 
             PrintBase* print = (printer_technology == ptFFF) ? static_cast<PrintBase*>(&fff_print) : static_cast<PrintBase*>(&sla_print);
             if (printer_technology == ptFFF) {
-                for (auto* mo : model.objects)
+                for (auto* mo : combined.objects)
                     fff_print.auto_assign_extruders(mo);
             }
 
-            update_instances_outside_state(model, print_config);
-            MultipleBedsUtils::with_single_bed_model_fff(model, 0, [&print, &model, &print_config]()
-            {
-                print->apply(model, print_config);
-            });
+            // Use technology-appropriate bed filter
+            auto apply_fn = [&print, &combined, &print_config]() {
+                print->apply(combined, print_config);
+            };
+            if (printer_technology == ptFFF)
+                MultipleBedsUtils::with_single_bed_model_fff(combined, bed_idx, apply_fn);
+            else
+                MultipleBedsUtils::with_single_bed_model_sla(combined, bed_idx, apply_fn);
 
             std::string err = print->validate();
             if (!err.empty()) {
@@ -381,7 +406,7 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
                 return 1;
             }
 
-            std::string outfile = output;
+            std::string outfile = make_numbered_filepath(output, bed_idx + 1, num_beds);
 
             if (print->empty())
                 boost::nowide::cout << "Nothing to print for " << outfile << " . Either the print is empty or no object is fully inside the print volume." << std::endl;
@@ -390,14 +415,12 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
                 std::string outfile_final;
                 print->process();
                 if (printer_technology == ptFFF) {
-                    // The outfile is processed by a PlaceholderParser.
                     const std::string input_file = fff_print.model().objects.empty() ? "" : fff_print.model().objects.front()->input_file;
                     outfile = fff_print.export_gcode(outfile, nullptr, get_thumbnail_generator_cli(input_file));
                     outfile_final = fff_print.print_statistics().finalize_output_path(outfile);
                 }
                 else {
                     outfile = sla_print.output_filepath(outfile);
-                    // We need to finalize the filename beforehand because the export function sets the filename inside the zip metadata
                     outfile_final = sla_print.print_statistics().finalize_output_path(outfile);
                     sla_print.export_print(outfile_final);
                 }
@@ -408,7 +431,6 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
                     }
                     outfile = outfile_final;
                 }
-                // Run the post-processing scripts if defined.
                 run_post_process_scripts(outfile, fff_print.full_print_config());
                 boost::nowide::cout << "Slicing result exported to " << outfile << std::endl;
             }
@@ -416,7 +438,6 @@ bool process_actions(Data& cli, const DynamicPrintConfig& print_config, std::vec
                 boost::nowide::cerr << ex.what() << std::endl;
                 return false;
             }
-
         }
     }
 
