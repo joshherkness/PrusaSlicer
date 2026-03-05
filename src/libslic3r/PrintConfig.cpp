@@ -4496,6 +4496,22 @@ void PrintConfigDef::init_sla_params()
     def->mode = comExpert;
     def->set_default_value(new ConfigOptionInt(10));
 
+    def = this->add("bottom_layers", coInt);
+    def->label = L("Bottom layers");
+    def->tooltip = L("Number of bottom layers that use the initial exposure time for build plate adhesion");
+    def->min = 0;
+    def->max = 100;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionInt(4));
+
+    def = this->add("transition_layers", coInt);
+    def->label = L("Transition layers");
+    def->tooltip = L("Number of layers for gradual transition from initial exposure time to normal exposure time after the bottom layers");
+    def->min = 0;
+    def->max = 100;
+    def->mode = comSimple;
+    def->set_default_value(new ConfigOptionInt(0));
+
     def = this->add("min_exposure_time", coFloat);
     def->label = L("Minimum exposure time");
     def->tooltip = L("Minimum exposure time");

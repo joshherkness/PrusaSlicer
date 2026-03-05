@@ -454,8 +454,9 @@ void GOOArchive::export_print(const std::string     fname,
     float initial_layer_height = get_cfg_value_f(cfg, "initial_layer_height");
     float exposure_time = get_cfg_value_f(cfg, "exposure_time");
     float bottom_exposure_time = get_cfg_value_f(cfg, "initial_exposure_time");
-    uint32_t bottom_layers = get_cfg_value_i(cfg, "faded_layers");
+    uint32_t bottom_layers = get_cfg_value_i(cfg, "bottom_layers");
     if (bottom_layers > layer_count) bottom_layers = layer_count;
+    uint16_t transition_layers = static_cast<uint16_t>(get_cfg_value_i(cfg, "transition_layers"));
 
     // Get base config values for resolution and platform
     auto cfg_res_x = get_cfg_value_i(cfg, "display_pixels_x");
@@ -752,7 +753,6 @@ void GOOArchive::export_print(const std::string     fname,
         write_bool(out, true);
 
         // 61. Transition layers (2 bytes)
-        uint16_t transition_layers = static_cast<uint16_t>(bottom_layers * 2);
         write_u16_be(out, transition_layers);
 
         // === LAYER CONTENT ===

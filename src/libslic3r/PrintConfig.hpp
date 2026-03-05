@@ -1039,6 +1039,12 @@ PRINT_CONFIG_CLASS_DEFINE(
     //Number of the layers needed for the exposure time fade [3;20]
     ((ConfigOptionInt,  faded_layers))/*= 10*/
 
+    // Number of bottom layers using initial exposure time
+    ((ConfigOptionInt,  bottom_layers))/*= 4*/
+
+    // Number of transition layers between bottom and normal exposure
+    ((ConfigOptionInt,  transition_layers))/*= 0*/
+
     ((ConfigOptionFloat, slice_closing_radius))
     ((ConfigOptionEnum<SlicingMode>, slicing_mode))
 
